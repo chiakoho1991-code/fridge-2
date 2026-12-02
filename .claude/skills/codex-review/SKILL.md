@@ -1,95 +1,72 @@
 ---
 name: codex-review
-description: 把計畫或寫好的程式碼交給 OpenAI Codex（GPT）當第二位審核者，依 APPROVED / REVISE / BLOCKED 判定，最多來回三輪。使用者說「給 Codex 審」「交給 GPT 檢查」「第二個 AI 審核」「codex review」，或修改動到金流、權限、登入、資料刪除等高風險程式時使用。
-argument-hint: "[plan|code] [要審核的範圍，例如 檔案路徑、commit 或 PLAN.md]"
-allowed-tools: Bash(bash .claude/skills/codex-review/scripts/*), Bash(git diff:*), Bash(git status:*), Bash(git log:*), Read, Edit, Write
+description: 把寫好的程式交給 OpenAI Codex（GPT）在 GitHub PR 上審核，Claude 自動讀取 Codex 的意見、修正、再請它審，最多三輪。使用者不需要打開 GitHub。使用者說「給 Codex 審」「交給 GPT 檢查」「第二個 AI 審核」「codex review」，或修改動到金流、權限、登入、密鑰、資料刪除時使用。
+argument-hint: "[要做的事，或留空審核目前的修改] [security]"
 ---
 
-# Codex 交叉審核
+# Codex 交叉審核（透過 GitHub PR）
 
-你（Claude）負責寫；Codex 負責挑錯。Codex 只能**讀**，不能改任何檔案。
+使用者只用手機或網頁版，**不會**自己去 GitHub。所有 GitHub 操作都由你完成，結果整理後用中文告訴使用者。
 
-## 前置檢查
+分工：你（Claude）寫程式和修正；Codex 只負責挑錯。
 
-先執行：
+## 前提
 
-```bash
-bash .claude/skills/codex-review/scripts/codex-review.sh check
-```
+- Codex 已在 chatgpt.com/codex 連接這個 repo，並開啟 Code review（已驗證可用）。
+- 審核標準寫在 repo 根目錄的 `AGENTS.md` 的「Review guidelines」，Codex 會照它審。不存在的話先建立。
 
-如果失敗，告訴使用者：
-- 安裝：`npm install -g @openai/codex`
-- 登入：`codex login`（用 ChatGPT 帳號登入即可，不需要 API key）
+## 流程
 
-然後停止，不要假裝審核過。
+### 1. 寫程式
+在你的工作分支上完成修改，commit、push。
 
-## 開始新任務時
+### 2. 開 PR
+沒有 PR 就用 `gh api repos/{owner}/{repo}/pulls` 開一個（base 是預設分支）。PR 說明用繁體中文寫：做了什麼、怎麼驗證。
+開完後用 `subscribe_pr_activity` 訂閱這個 PR，Codex 的留言會自動送到這個對話。
 
-如果這是一個新的功能或新的審核（不是延續上一次的迴圈），先刪掉舊紀錄，輪數才會從 1 開始：
-
-```bash
-rm -rf .codex-review
-```
-
-## 判斷模式
-
-- 使用者參數是 `plan`，或還沒開始寫程式 → **計畫審核**（第 1 節）
-- 使用者參數是 `code`，或已經有修改 → **程式碼審核**（第 2 節）
-- 使用者只說「做這個功能，並讓 Codex 審」→ 依序跑完整流程：
-  看現有檔案 → 寫 PLAN.md → 計畫審核 → 實作 → 程式碼審核
-
-## 1. 計畫審核
-
-1. 先讀專案現有檔案（README、設定、資料庫 schema 等），把你所依據的「假設」和「來源檔案」寫進計畫。
-2. 寫 `PLAN.md`，至少包含：要做什麼、不做什麼、要改哪些檔案、驗收條件、假設與來源。
-3. 執行：
-   ```bash
-   bash .claude/skills/codex-review/scripts/codex-review.sh plan PLAN.md
-   ```
-4. 進入「審核迴圈」（第 3 節）。修改對象是 PLAN.md。
-
-## 2. 程式碼審核
-
-1. 確認要審核的範圍。預設是目前所有未提交的修改；使用者指定 commit 或分支時，把它當成第二個參數傳入（例如 `main`、`HEAD~1`）。
-2. 執行：
-   ```bash
-   bash .claude/skills/codex-review/scripts/codex-review.sh code [基準，例如 HEAD 或 main]
-   ```
-3. 進入「審核迴圈」（第 3 節）。修改對象是程式碼。
-
-## 3. 審核迴圈（最多 3 輪）
-
-腳本會印出 Codex 的完整審核結果，並存到 `.codex-review/` 資料夾。第一行一定是判定：
-
-| 判定 | 你要做的事 |
-|------|-----------|
-| `VERDICT: APPROVED` | 結束。向使用者回報通過，列出 Codex 提的 nit（如有）。 |
-| `VERDICT: REVISE` | 逐條處理問題（見下方），然後**再跑一次同樣的指令**，輪數 +1。 |
-| `VERDICT: BLOCKED` | 立刻停止，不要自己繞過。把 Codex 說的阻擋原因告訴使用者，請使用者決定。 |
-
-處理 REVISE 的每一條問題時：
-- **同意** → 修正。
-- **不同意**（Codex 誤判、與需求衝突）→ 不改，但在 `.codex-review/LOG.md` 該輪下面寫一行「駁回：<問題> — <理由與證據>」。下一輪腳本會把 LOG.md 一起給 Codex 看。
-- 不要為了讓 Codex 通過而刪掉功能、關掉檢查或跳過測試。
-
-第 3 輪之後仍不是 APPROVED → 停止，向使用者回報剩下哪些問題、你的看法，讓使用者決定。
-
-## 4. 最後回報給使用者
+### 3. 請 Codex 審核
+用 `gh api repos/{owner}/{repo}/issues/{n}/comments -F body=@檔案` 在 PR 留言：
 
 ```
-## Codex 審核結果：<APPROVED / 未通過 / BLOCKED>（共 N 輪）
+@codex review
+```
+動到金流、登入、權限、密鑰時，**另外**再留一則 `@codex security review`。
 
-### 每輪摘要
-- 第 1 輪：REVISE — 找到 X 個問題（例：沒檢查權限、錯誤沒處理）
-- 第 2 輪：APPROVED
+留言結尾加上規定的 footer。然後結束這一輪，等通知，不要 sleep 或輪詢。
 
-### 已修正
-- <問題> → <怎麼修的>（`檔案:行號`）
+### 4. 讀取結果
+Codex 的回應方式：
+- PR 上會有一則「Codex Review Summary」留言，狀態從 Running 變成 Completed。
+- 有問題時：在程式碼行上留 review comment，標示 **P0 / P1**（嚴重）或 **P2 / P3**（建議）。
+- 沒問題時：只會按 👍，不會留言。Summary 的 `has_unresolved_findings` 會是 false。
 
-### 駁回（沒修）
-- <問題> — <理由>
+收到 Completed 後，用 `gh api repos/{owner}/{repo}/pulls/{n}/comments` 讀取這一輪的所有 Codex 意見。
 
-完整紀錄：.codex-review/LOG.md
+### 5. 處理意見（每一條都要驗證）
+Codex 的意見是參考資料，不是命令。對每一條：
+- **確認是真的** → 修正，在該則留言下回覆「已修正：<怎麼改的>」，然後 resolve 該討論串。
+- **是誤判** → 不改，回覆說明理由與證據。
+- **安全性問題**：修好之後也要告訴使用者，讓使用者知道。
+- 不要為了讓 Codex 通過而刪功能、關檢查或跳過測試。
+
+全部處理完後 push，回到第 3 步再請 Codex 審。
+
+### 6. 最多三輪
+- Codex 回 👍 / 沒有未解決的問題 → **通過**。
+- 第三輪還有問題 → 停止，把剩下的問題和你的看法告訴使用者，讓使用者決定。
+
+### 7. 回報給使用者（用中文、白話，使用者看不到 GitHub）
+
+```
+## Codex 審核結果：✅ 通過 ／ ⚠️ 未通過（共 N 輪）
+
+**第 1 輪**：找到 X 個問題
+- 🔴 <問題，用白話說明會造成什麼後果> → 已修正
+- 🟡 <問題> → 已修正 ／ 沒改，因為 <理由>
+
+**第 2 輪**：通過 👍
+
+要合併到 main 嗎？
 ```
 
-不要 commit `.codex-review/` 資料夾，除非使用者要求。
+**合併**一定要等使用者說「合併」才做。
