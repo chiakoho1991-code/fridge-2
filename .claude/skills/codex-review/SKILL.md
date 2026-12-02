@@ -10,10 +10,13 @@ argument-hint: "[要做的事，或留空審核目前的修改] [security]"
 
 分工：你（Claude）寫程式和修正；Codex 只負責挑錯。
 
-## 前提
+## 前提（每個 repo 第一次使用時檢查）
 
-- Codex 已在 chatgpt.com/codex 連接這個 repo，並開啟 Code review（已驗證可用）。
-- 審核標準寫在 repo 根目錄的 `AGENTS.md` 的「Review guidelines」，Codex 會照它審。不存在的話先建立。
+這個技能可以用在任何 GitHub repo，但每個 repo 都需要：
+
+1. **這個工作階段有一個 GitHub repo**。沒有的話告訴使用者：這個技能需要在選了 GitHub repo 的 Claude Code 工作階段中使用，然後停止。
+2. **AGENTS.md 有審核規則**：repo 根目錄沒有 `AGENTS.md`，或裡面沒有「Review guidelines」段落時，把本技能資料夾裡的 `references/AGENTS-template.md` 內容加進去（已有 AGENTS.md 就附加在後面，不要覆蓋），和這次的修改一起 commit。Codex 會照這份規則審核；沒有它，Codex 會漏掉不少問題。
+3. **Codex 已連接這個 repo**：留言 `@codex review` 後，如果 10 分鐘內 PR 上沒有出現「Codex Review Summary」留言，就是 Codex 還沒設定這個 repo。告訴使用者：用手機瀏覽器開 chatgpt.com/codex → 設定 → Code review，把這個 repo 的開關打開（GitHub 授權時也要勾選這個 repo），設定好再告訴你。
 
 ## 流程
 
