@@ -1,0 +1,76 @@
+# 男爵電子雞
+
+橘白貓「男爵」的電子雞韌體，給 Waveshare **ESP32-S3-Touch-LCD-1.69（Touch 版 V2.1）**。
+個人自用，改自 bryan.thebuilder 的 [CatWalk](https://github.com/bryanlin850/tamagotchi-step-counter) 單機版的硬體設定。
+
+> 目前是 0.1.0。已在電腦上編譯並通過測試，**還沒在實體板子上確認**。
+> 男爵的圖是暫代圖，正式圖完成後再換。
+
+## 第一版功能
+
+- 待機：呼吸、眨眼、搖尾巴；飽足度 30 以下會喊餓
+- 餵餅乾：按下方按鈕，吃完飽足度 +20
+- 摸摸：手指在男爵身上滑動，好感度上升
+- 關機：按住 PWR 5 秒。用電池時放開就關；接著 USB 時會熄屏，再按 PWR 重新啟動
+
+第一版還沒有：存檔（重開機會回到預設值）、晚上睡覺、計步、自動熄屏。
+螢幕會一直亮，也沒有低電量保護，**測試時只接 USB，先不要接電池**。
+
+## 燒錄
+
+先用[官方燒錄頁](https://techbryan.com/tamagotchi-guide/flash)裝原版單機版，確認螢幕和觸控正常，再換成男爵版。
+
+| 檔案 | 位址 | 用途 |
+| --- | --- | --- |
+| `baron-full.bin` | `0x0` | 第一次安裝。會清除板子上的存檔，包括原版的貓 |
+| `baron.ino.bin` | `0x10000` | 之後更新，保留存檔 |
+
+```bash
+esptool --chip esp32s3 write-flash 0x0 build/baron-full.bin
+```
+
+找不到板子時：拔掉 USB，按住 BOOT 再插上，然後放開重試。燒完拔掉重插。
+
+開機後，序列埠（115200）每 10 秒會印出螢幕、觸控、六軸、時鐘的狀態，每次觸碰會印出座標。
+
+## 編譯
+
+```bash
+arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli core update-index
+arduino-cli core install esp32:esp32@3.3.12
+arduino-cli lib install "SensorLib@0.5.1" "GFX Library for Arduino@1.6.9"
+tools/build.sh
+```
+
+## 結構
+
+```
+art/        像素圖規格（CODEX_BRIEF.md）、檢查程式、暫代圖
+baron/      Arduino 專案
+  config.h    腳位
+  src/core/   狀態、手勢、畫面（純 C++，可在電腦上測試）
+  src/hw/     電源、螢幕、觸控
+  src/art/    由 tools/ 產生的圖和字
+test/       make -C test
+tools/      編譯、轉圖、轉字型
+```
+
+換正式圖：把 8 張 PNG 放進 `art/`，執行 `python tools/make_art.py`，再編譯。
+`view.cpp` 裡的中文有增減時，要重跑 `tools/make_font.py`。
+
+## 接下來
+
+1. 0.1.0：待機、餵食、摸摸 ← 目前
+2. 0.2.0：NVS 存檔、RTC 時間、離線多久會餓、晚上睡覺
+3. 0.3.0：計步、步數換餅乾、閒置熄屏、觸控或搖晃喚醒、低電量保護
+
+## 接電池前
+
+核對電池紅（+）黑（−）線和板上 BAT 座的標示。有些電池線序相反，插反可能燒板。
+
+## 授權
+
+硬體設定改寫自 CatWalk，適用 PolyForm Noncommercial 1.0.0（見 [LICENSE.md](LICENSE.md)）：
+可以自己做、修改、分享，**不可販售或商業使用**。
+中文字型是俐方體 11 號（SIL OFL 1.1，見 `licenses/`）。
