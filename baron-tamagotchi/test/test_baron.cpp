@@ -6,9 +6,12 @@
 #include <vector>
 
 #include "../baron/src/core/canvas.h"
+#include "../baron/src/core/clock.h"
 #include "../baron/src/core/gesture.h"
 #include "../baron/src/core/pet.h"
 #include "../baron/src/core/power_key.h"
+#include "../baron/src/core/save.h"
+#include "../baron/src/core/time_setter.h"
 #include "../baron/src/core/view.h"
 
 using namespace baron;
@@ -24,47 +27,47 @@ static int failures = 0;
 
 static void feedingFillsUp() {
   Pet p;
-  p.begin(1000);
+  p.begin({}, 0, false, 1000);
   const int before = p.satiety();
   CHECK(p.feed(1000));
   CHECK(p.action() == Action::Eating);
   CHECK(!p.feed(1100));  // 還在吃，不能連按
-  p.update(1000 + Pet::kEatMs - 1);
+  p.update(false, 1000 + Pet::kEatMs - 1);
   CHECK(p.satiety() == before);
-  p.update(1000 + Pet::kEatMs);
+  p.update(false, 1000 + Pet::kEatMs);
   CHECK(p.satiety() == before + Pet::kCookie);
   CHECK(p.action() == Action::Happy);
-  p.update(1000 + Pet::kEatMs + Pet::kHappyMs);
+  p.update(false, 1000 + Pet::kEatMs + Pet::kHappyMs);
   CHECK(p.action() == Action::Idle);
 }
 
 static void neverOverfull() {
   Pet p;
-  p.begin(0);
+  p.begin({}, 0, false, 0);
   uint32_t t = 0;
   while (p.feed(t)) {
     t += Pet::kEatMs;
-    p.update(t);
+    p.update(false, t);
     CHECK(p.satiety() <= Pet::kMax);
   }
   CHECK(p.satiety() == Pet::kMax);
   CHECK(p.action() == Action::Full);
-  p.update(t + Pet::kFullMs);
+  p.update(false, t + Pet::kFullMs);
   CHECK(p.action() == Action::Idle);
 }
 
 static void getsHungry() {
   Pet p;
-  p.begin(0);
+  p.begin({}, 0, false, 0);
   const int before = p.satiety();
-  p.update(Pet::kDecayMs - 1);
+  p.update(false, Pet::kDecayMs - 1);
   CHECK(p.satiety() == before);
-  p.update(Pet::kDecayMs);
+  p.update(false, Pet::kDecayMs);
   CHECK(p.satiety() == before - 1);
-  p.update(Pet::kDecayMs * (before - Pet::kHungryAt));
+  p.update(false, Pet::kDecayMs * (before - Pet::kHungryAt));
   CHECK(p.satiety() == Pet::kHungryAt);
   CHECK(p.action() == Action::Hungry);
-  p.update(Pet::kDecayMs * 500u);
+  p.update(false, Pet::kDecayMs * 500u);
   CHECK(p.satiety() == 0);
   CHECK(p.feed(Pet::kDecayMs * 500u));
 }
@@ -72,17 +75,17 @@ static void getsHungry() {
 static void clockWraps() {  // millis() 繞回 0 前後，吃東西照常結束
   Pet p;
   const uint32_t start = UINT32_MAX - 1000;
-  p.begin(start);
+  p.begin({}, 0, false, start);
   p.feed(start);
-  p.update(start + 500);
+  p.update(false, start + 500);
   CHECK(p.action() == Action::Eating);
-  p.update(start + Pet::kEatMs);
+  p.update(false, start + Pet::kEatMs);
   CHECK(p.action() == Action::Happy);
 }
 
 static void strokingRaisesAffection() {
   Pet p;
-  p.begin(0);
+  p.begin({}, 0, false, 0);
   const int before = p.affection();
   p.stroke(Pet::kStrokePxPerPoint - 1, 0);
   CHECK(p.affection() == before);
@@ -91,18 +94,18 @@ static void strokingRaisesAffection() {
   CHECK(p.affection() == before + 1);
   p.stroke(1000000, 20);
   CHECK(p.affection() == Pet::kMax);
-  p.update(20 + Pet::kPetHoldMs);
+  p.update(false, 20 + Pet::kPetHoldMs);
   CHECK(p.action() == Action::Happy);
 
   Pet q;
-  q.begin(0);
+  q.begin({}, 0, false, 0);
   q.feed(0);
   q.stroke(500, 10);
   CHECK(q.action() == Action::Eating);
   CHECK(q.affection() == before);
 }
 
-static Gesture release(GestureReader& g, uint32_t t) { return g.update({}, t + GestureReader::kReleaseMs); }
+static Gesture release(GestureReader& g, uint32_t t) { return g.update({}, t + Finger::kReleaseMs); }
 
 static void tapFeeds() {
   GestureReader g;
@@ -154,12 +157,17 @@ static void powerKeyNeedsFreshHold() {
 static void everyWordHasGlyphs() {
   std::vector<uint16_t> px(kScreenW * kScreenH);
   Canvas c(px.data());
-  for (Action a : {Action::Idle, Action::Hungry, Action::Eating, Action::Petting, Action::Happy, Action::Full})
+  for (Action a : {Action::Idle, Action::Hungry, Action::Sleeping, Action::Eating, Action::Petting, Action::Happy, Action::Full})
     CHECK(c.text(message(a), 0, 0, 1, 1));
   CHECK(c.text("餵餅乾", 0, 0, 1, 1));
   CHECK(!c.text("龘", 0, 0, 1, 1));
   CHECK(!c.text("\xE7\x94", 0, 0, 1, 1));  // 截斷的 UTF-8 不會讀過頭
   CHECK(Canvas::textWidth("男爵", 2) == 48);
+  CHECK(Canvas::textWidth("男爵 07:05", 2) == 132);
+  Pet p;
+  p.begin({}, 0, false, 0);
+  for (int m : {-1, 0, 83, 1439}) CHECK(drawHome(c, p, {false, m, false}, 0));
+  for (int m : {0, 754, 1439}) CHECK(drawTimeSetter(c, TimeSetter(m)));
 }
 
 static void artIsSound() {
@@ -177,10 +185,148 @@ static void drawingStaysInside() {  // 四個角落外都放圖，由 sanitizer 
   c.sprite(kIdle, kIdle.frames, 0, 0, 1);
 }
 
-static void saveScreen(const char* name, const Pet& p, bool pressed, uint32_t t) {
-  std::vector<uint16_t> px(kScreenW * kScreenH);
-  Canvas c(px.data());
-  draw(c, p, pressed, t);
+static void nightTime() {
+  Pet p;
+  p.begin({}, 0, true, 0);
+  CHECK(p.action() == Action::Sleeping);
+  const int before = p.satiety();
+  p.update(true, Pet::kDecayMs * 50);  // 睡覺不會餓
+  CHECK(p.satiety() == before);
+  uint32_t t = Pet::kDecayMs * 50;
+  CHECK(p.feed(t));  // 半夜還是可以餵，吃完繼續睡
+  p.update(true, t += Pet::kEatMs);
+  CHECK(p.satiety() == before + Pet::kCookie);
+  p.update(true, t += Pet::kHappyMs);
+  CHECK(p.action() == Action::Sleeping);
+  p.update(false, t + 1);
+  CHECK(p.action() == Action::Idle);
+}
+
+static void awayTime() {
+  const uint32_t noon = epochFrom(2026, 12, 30, 12, 0, 0);
+  CHECK(awakeSeconds(noon, noon + 3600) == 3600);
+  CHECK(awakeSeconds(noon, noon + kDaySec) == 15 * 3600);
+  CHECK(awakeSeconds(epochFrom(2026, 12, 30, 22, 0, 0), epochFrom(2026, 12, 31, 7, 0, 0)) == 0);
+  CHECK(awakeSeconds(epochFrom(2026, 12, 30, 21, 0, 0), epochFrom(2026, 12, 31, 8, 0, 0)) == 7200);
+  CHECK(awakeSeconds(noon, noon) == 0);
+  CHECK(awakeSeconds(noon, noon - 5) == 0);  // 時鐘被往回調
+
+  SaveData s;
+  s.satiety = 80;
+  s.hungerMs = Pet::kDecayMs - 1000;
+  Pet p;
+  p.begin(s, 1, false, 0);  // 前次的零頭接著算
+  CHECK(p.satiety() == 79);
+  p.begin(s, awakeSeconds(noon, noon + kDaySec), false, 0);
+  CHECK(p.action() == Action::Hungry);
+  p.begin(s, UINT32_MAX, false, 0);
+  CHECK(p.satiety() == 0);
+}
+
+static void nightHours() {
+  auto at = [](int h, int m, int s) { return isNight(epochFrom(2026, 12, 30, h, m, s)); };
+  CHECK(!at(21, 59, 59));
+  CHECK(at(22, 0, 0));
+  CHECK(at(0, 0, 0));
+  CHECK(at(6, 59, 59));
+  CHECK(!at(7, 0, 0));
+}
+
+static void clockChip() {
+  uint32_t e = 0;
+  const uint8_t good[kRtcRegs] = {0x56, 0x34, 0x21, 0x29, 2, 0x02, 0x28};  // 2028-02-29 21:34:56
+  CHECK(decodeRtc(good, e));
+  CHECK(e == epochFrom(2028, 2, 29, 21, 34, 56));
+  CHECK(epochFrom(2026, 1, 1, 0, 0, 0) == kEarliestEpoch);
+  int y, m, d;
+  civilFrom(e, y, m, d);
+  CHECK(y == 2028 && m == 2 && d == 29);
+  auto bad = [&](int reg, uint8_t v) {
+    uint8_t r[kRtcRegs];
+    for (size_t i = 0; i < kRtcRegs; i++) r[i] = good[i];
+    r[reg] = v;
+    return !decodeRtc(r, e);
+  };
+  CHECK(bad(0, 0xD6));  // 震盪器停過
+  CHECK(bad(1, 0x5A));  // 不是 BCD
+  CHECK(bad(2, 0x24));
+  CHECK(bad(3, 0x30));  // 2 月 30 日
+  CHECK(bad(3, 0x00));
+  CHECK(bad(5, 0x13));
+  CHECK(bad(6, 0x00));  // 2000 年：從沒設定過
+  const uint8_t ff[kRtcRegs] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+  CHECK(!decodeRtc(ff, e));
+}
+
+static void savesAreChecked() {
+  SaveData s;
+  s.satiety = 77;
+  s.affection = 100;
+  s.strokePx = 59;
+  s.hungerMs = Pet::kDecayMs - 1;
+  s.epoch = 0xFEDCBA98;
+  uint8_t b[kSaveBytes];
+  encodeSave(s, b);
+  SaveData r;
+  CHECK(decodeSave(b, sizeof(b), r));
+  CHECK(r.satiety == 77 && r.affection == 100 && r.strokePx == 59 && r.hungerMs == s.hungerMs && r.epoch == s.epoch);
+
+  SaveData kept;
+  CHECK(!decodeSave(b, sizeof(b) - 1, kept));
+  CHECK(!decodeSave(b, 0, kept));
+  for (int i : {0, 1, 2, 3, 4, 11}) {  // 標記、版本、三個數值、hungerMs 的最高位元組
+    uint8_t broken[kSaveBytes];
+    for (size_t k = 0; k < kSaveBytes; k++) broken[k] = b[k];
+    broken[i] = 0xFF;
+    CHECK(!decodeSave(broken, sizeof(broken), kept));
+  }
+  CHECK(kept.satiety == SaveData{}.satiety);  // 失敗時不動原本的內容
+
+  Pet p;  // 存檔再讀回來是同一隻貓
+  p.begin(s, 0, false, 0);
+  const SaveData again = p.save();
+  CHECK(again.satiety == 77 && again.affection == 100 && again.strokePx == 59 && again.hungerMs == s.hungerMs);
+}
+
+static Touch middle(const Rect& r) { return {true, r.x + r.w / 2, r.y + r.h / 2}; }
+
+static void settingTheTime() {
+  using R = TimeSetter::Result;
+  TimeSetter t(23 * 60 + 59);
+  auto tap = [&t](const Rect& r, uint32_t at) {
+    t.update(middle(r), at);
+    return t.update({}, at + Finger::kReleaseMs);
+  };
+  CHECK(tap(kMinuteUp, 0) == R::None);
+  CHECK(t.minutes() == 23 * 60);  // 分鐘繞回 0，不進位
+  tap(kHourUp, 1000);
+  CHECK(t.minutes() == 0);
+  tap(kHourDown, 2000);
+  tap(kMinuteDown, 3000);
+  CHECK(t.minutes() == 23 * 60 + 59);
+
+  TimeSetter h(0);  // 按住連續跳
+  h.update(middle(kMinuteUp), 0);
+  h.update(middle(kMinuteUp), TimeSetter::kRepeatAfterMs - 1);
+  CHECK(h.minutes() == 1);
+  h.update(middle(kMinuteUp), TimeSetter::kRepeatAfterMs);
+  CHECK(h.minutes() == 2);
+  h.update(middle(kMinuteUp), TimeSetter::kRepeatAfterMs + TimeSetter::kRepeatEveryMs);
+  CHECK(h.minutes() == 3);
+
+  CHECK(tap(kDone, 9000) == R::Done);
+  CHECK(tap(kCancel, 10000) == R::Cancel);
+  t.update(middle(kDone), 11000);  // 滑開就不算
+  t.update(middle(kCancel), 11010);
+  CHECK(t.update({}, 11010 + Finger::kReleaseMs) == R::None);
+
+  GestureReader g;
+  g.update(middle(kClockTouch), 0);
+  const Gesture end = g.update({}, Finger::kReleaseMs);
+  CHECK(end.clock && !end.feed);
+}
+
+static void savePpm(const char* name, const std::vector<uint16_t>& px) {
   const char* dir = getenv("SCREENS_DIR");
   if (!dir) return;
   FILE* f = fopen((std::string(dir) + "/" + name + ".ppm").c_str(), "wb");
@@ -195,21 +341,28 @@ static void saveScreen(const char* name, const Pet& p, bool pressed, uint32_t t)
 }
 
 static void screens() {
+  std::vector<uint16_t> px(kScreenW * kScreenH);
+  Canvas c(px.data());
+  auto home = [&](const char* name, const Pet& p, const Scene& s, uint32_t t) {
+    CHECK(drawHome(c, p, s, t));
+    savePpm(name, px);
+  };
   Pet p;
-  p.begin(0);
-  saveScreen("1_idle", p, false, 0);
+  p.begin({}, 0, false, 0);
+  home("1_idle", p, {false, 9 * 60 + 5, false}, 0);
   p.stroke(300, 0);
-  saveScreen("2_petting", p, false, 300);
-  p.update(Pet::kPetHoldMs);
-  p.update(Pet::kPetHoldMs + Pet::kHappyMs);
+  home("2_petting", p, {false, 545, false}, 300);
+  p.update(false, Pet::kPetHoldMs);
   p.feed(5000);
-  saveScreen("3_eating", p, true, 5200);
-  p.update(5000 + Pet::kEatMs);
-  saveScreen("4_happy", p, false, 5000 + Pet::kEatMs + 200);
-  Pet h;
-  h.begin(0);
-  h.update(Pet::kDecayMs * 40);
-  saveScreen("5_hungry", h, false, Pet::kDecayMs * 40 + 150);
+  home("3_eating", p, {false, 545, true}, 5200);
+  p.begin({}, 0, true, 0);
+  home("4_sleeping", p, {true, 22 * 60 + 40, false}, 0);
+  p.begin({}, 90000, false, 0);
+  home("5_hungry", p, {false, 545, false}, 150);
+  p.begin({}, 0, false, 0);
+  home("6_noclock", p, {}, 0);
+  CHECK(drawTimeSetter(c, TimeSetter(21 * 60 + 5)));
+  savePpm("7_setter", px);
 }
 
 int main() {
@@ -224,6 +377,12 @@ int main() {
   everyWordHasGlyphs();
   artIsSound();
   drawingStaysInside();
+  nightTime();
+  awayTime();
+  nightHours();
+  clockChip();
+  savesAreChecked();
+  settingTheTime();
   screens();
   puts(failures ? "測試失敗" : "全部通過");
   return failures ? 1 : 0;

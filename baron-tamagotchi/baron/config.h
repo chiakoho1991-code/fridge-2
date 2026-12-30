@@ -3,7 +3,7 @@
 // 適用 Waveshare ESP32-S3-Touch-LCD-1.69 的 V2.1 板。舊版板子的 SYS_EN、SYS_OUT 腳位不同，不能用。
 #pragma once
 
-#define BARON_VERSION "0.1.0"
+#define BARON_VERSION "0.2.0"
 
 constexpr int PIN_SYS_EN = 41;   // 電源鎖定：開機立刻拉 HIGH，否則用電池時放開 PWR 就斷電
 constexpr int PIN_SYS_OUT = 40;  // PWR 鍵，按下為 LOW

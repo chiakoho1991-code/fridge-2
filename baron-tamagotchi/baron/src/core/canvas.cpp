@@ -22,6 +22,8 @@ static uint16_t nextCode(const char*& p) {
   return static_cast<uint16_t>(v);
 }
 
+static int advance(uint16_t code) { return code < 0x80 ? 7 : kGlyphSize; }
+
 static const Glyph* findGlyph(uint16_t code) {
   const Glyph* end = kGlyphs + kGlyphCount;
   const Glyph* g = std::lower_bound(kGlyphs, end, code, [](const Glyph& a, uint16_t c) { return a.code < c; });
@@ -58,25 +60,23 @@ void Canvas::sprite(const Sprite& s, int frame, int x, int y, int scale) {
 bool Canvas::text(const char* str, int x, int y, int scale, uint16_t c) {
   bool all = true;
   while (*str) {
-    if (const Glyph* g = findGlyph(nextCode(str))) {
+    const uint16_t code = nextCode(str);
+    if (const Glyph* g = findGlyph(code)) {
       for (int j = 0; j < kGlyphSize; j++)
         for (int i = 0; i < kGlyphSize; i++)
           if (g->rows[j] >> (kGlyphSize - 1 - i) & 1) rect(x + i * scale, y + j * scale, scale, scale, c);
-    } else {
+    } else if (code != ' ') {
       all = false;
     }
-    x += kGlyphSize * scale;
+    x += advance(code) * scale;
   }
   return all;
 }
 
 int Canvas::textWidth(const char* str, int scale) {
-  int n = 0;
-  while (*str) {
-    nextCode(str);
-    n++;
-  }
-  return n * kGlyphSize * scale;
+  int w = 0;
+  while (*str) w += advance(nextCode(str));
+  return w * scale;
 }
 
 }  // namespace baron

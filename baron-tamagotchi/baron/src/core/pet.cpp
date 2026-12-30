@@ -4,9 +4,32 @@
 
 namespace baron {
 
-void Pet::begin(uint32_t nowMs) {
-  decayedMs_ = nowMs;
-  enter(satiety_ <= kHungryAt ? Action::Hungry : Action::Idle, nowMs);
+void Pet::begin(const SaveData& saved, uint32_t awaySec, bool night, uint32_t nowMs) {
+  satiety_ = saved.satiety;
+  affection_ = saved.affection;
+  strokePx_ = saved.strokePx;
+  hungerMs_ = saved.hungerMs;
+  night_ = night;
+  updatedMs_ = nowMs;
+  getHungrier(static_cast<uint64_t>(awaySec) * 1000);
+  enter(Action::Idle, nowMs);
+  rest(nowMs);
+}
+
+void Pet::getHungrier(uint64_t ms) {
+  ms += hungerMs_;
+  const uint64_t lost = ms / kDecayMs;
+  hungerMs_ = static_cast<uint32_t>(ms % kDecayMs);
+  satiety_ = lost >= static_cast<uint64_t>(satiety_) ? 0 : satiety_ - static_cast<int>(lost);
+}
+
+SaveData Pet::save() const {
+  SaveData s;
+  s.satiety = satiety_;
+  s.affection = affection_;
+  s.strokePx = strokePx_;
+  s.hungerMs = hungerMs_;
+  return s;
 }
 
 void Pet::enter(Action a, uint32_t nowMs) {
@@ -15,20 +38,19 @@ void Pet::enter(Action a, uint32_t nowMs) {
 }
 
 void Pet::rest(uint32_t nowMs) {
-  const Action want = satiety_ <= kHungryAt ? Action::Hungry : Action::Idle;
+  const Action want = night_ ? Action::Sleeping : satiety_ <= kHungryAt ? Action::Hungry : Action::Idle;
   if (action_ != want) enter(want, nowMs);
 }
 
-void Pet::update(uint32_t nowMs) {
-  const uint32_t lost = (nowMs - decayedMs_) / kDecayMs;
-  if (lost) {
-    decayedMs_ += lost * kDecayMs;
-    satiety_ = lost >= static_cast<uint32_t>(satiety_) ? 0 : satiety_ - static_cast<int>(lost);
-  }
+void Pet::update(bool night, uint32_t nowMs) {
+  if (!night) getHungrier(nowMs - updatedMs_);
+  updatedMs_ = nowMs;
+  night_ = night;
 
   switch (action_) {
     case Action::Idle:
     case Action::Hungry:
+    case Action::Sleeping:
       rest(nowMs);
       break;
     case Action::Eating:

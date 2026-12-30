@@ -16,4 +16,11 @@ constexpr Rect kCatArea{36, 70, 168, 146};      // 可以摸的範圍
 constexpr Rect kFeedButton{44, 228, 152, 38};   // 畫出來的按鈕
 constexpr Rect kFeedTouch{28, 220, 184, 60};    // 按得到的範圍，比按鈕大一圈
 
+constexpr Rect kClockTouch{40, 34, 160, 36};    // 名字和時間那一行，點了可以設定時間
+
+// 設定時間的畫面
+constexpr Rect kHourUp{44, 72, 64, 44}, kHourDown{44, 172, 64, 44};
+constexpr Rect kMinuteUp{132, 72, 64, 44}, kMinuteDown{132, 172, 64, 44};
+constexpr Rect kCancel{24, 228, 88, 38}, kDone{128, 228, 88, 38};
+
 }  // namespace baron

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把 view.cpp 用到的中文字，從俐方體 11 號（Cubic 11）轉成點陣 baron/src/art/zh_font.cpp。
+"""把 view.cpp 用到的中文字，加上數字和 : -，從俐方體 11 號（Cubic 11）轉成點陣 baron/src/art/zh_font.cpp。
 
 用法：python tools/make_font.py Cubic_11.ttf
 字型下載：https://github.com/ACh-K/Cubic-11（SIL OFL 1.1，見 licenses/OFL-Cubic11.txt）"""
@@ -20,7 +20,7 @@ def main():
         sys.exit(__doc__)
     font = ImageFont.truetype(sys.argv[1], SIZE)
     code = re.sub(r"//.*", "", VIEW.read_text(encoding="utf-8"))
-    chars = sorted({c for s in re.findall(r'"([^"]*)"', code) for c in s if ord(c) > 127})
+    chars = sorted({c for s in re.findall(r'"([^"]*)"', code) for c in s if ord(c) > 127} | set("0123456789:-"))
     lines = []
     for ch in chars:
         im = Image.new("1", (SIZE, SIZE))
