@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "../baron/src/core/autosave.h"
 #include "../baron/src/core/canvas.h"
 #include "../baron/src/core/clock.h"
 #include "../baron/src/core/gesture.h"
@@ -288,6 +289,20 @@ static void savesAreChecked() {
   CHECK(again.satiety == 77 && again.affection == 100 && again.strokePx == 59 && again.hungerMs == s.hungerMs);
 }
 
+static void autosaveRetries() {
+  Autosave a;
+  CHECK(!a.due(100000));
+  a.changed(1000);
+  a.changed(3000);  // 持續變動不會一直往後延
+  CHECK(!a.due(1000 + Autosave::kDelayMs - 1));
+  CHECK(a.due(1000 + Autosave::kDelayMs));
+  a.stored(false, 6000);  // 失敗：之後沒有新變動也要再試
+  CHECK(!a.due(6001));
+  CHECK(a.due(6000 + Autosave::kDelayMs));
+  a.stored(true, 11000);
+  CHECK(!a.due(100000));
+}
+
 static Touch middle(const Rect& r) { return {true, r.x + r.w / 2, r.y + r.h / 2}; }
 
 static void settingTheTime() {
@@ -382,6 +397,7 @@ int main() {
   nightHours();
   clockChip();
   savesAreChecked();
+  autosaveRetries();
   settingTheTime();
   screens();
   puts(failures ? "測試失敗" : "全部通過");

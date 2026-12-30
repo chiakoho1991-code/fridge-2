@@ -5,6 +5,7 @@
 #include <Wire.h>
 
 #include "config.h"
+#include "src/core/autosave.h"
 #include "src/core/canvas.h"
 #include "src/core/clock.h"
 #include "src/core/gesture.h"
@@ -20,14 +21,14 @@
 
 static constexpr uint32_t kFrameMs = 33;
 static constexpr uint32_t kStatusMs = 10000;
-static constexpr uint32_t kSaveAfterMs = 5000;  // 有變動後等一下再存，連續摸的時候不會一直寫
 
 static baron::Pet pet;
 static baron::GestureReader gestures;
 static baron::PowerKey powerKey;
 static baron::TimeSetter setter;
 static bool setting = false;  // 正在設定時間
-static baron::SaveData saved;  // 上次存的內容
+static baron::SaveData saved;  // 上次成功存的內容
+static baron::Autosave autosave;
 static bool screenOk = false, touchOk = false, clockOk = false, storageOk = false;
 
 static bool night() { return rtc_clock::valid() && baron::isNight(rtc_clock::now()); }
@@ -36,8 +37,11 @@ static void save() {
   baron::SaveData s = pet.save();
   s.epoch = rtc_clock::valid() ? rtc_clock::now() : 0;
   storageOk = storage::store(s);
-  if (!storageOk) Serial.println("存檔失敗");
-  saved = s;
+  autosave.stored(storageOk, millis());  // 失敗的話稍後會再試
+  if (storageOk)
+    saved = s;
+  else
+    Serial.println("存檔失敗");
 }
 
 static void openSetter() {
@@ -89,8 +93,8 @@ void setup() {
 }
 
 void loop() {
-  static uint32_t drawnMs = 0, statusMs = 0, changedMs = 0;
-  static bool lit = false, wasDown = false, changed = false;
+  static uint32_t drawnMs = 0, statusMs = 0;
+  static bool lit = false, wasDown = false;
   const uint32_t now = millis();
 
   if (powerKey.update(board::pwrDown(), now)) {
@@ -119,15 +123,8 @@ void loop() {
     if (g.clock) openSetter();
   }
 
-  if (pet.satiety() == saved.satiety && pet.affection() == saved.affection) {
-    changed = false;
-  } else if (!changed) {
-    changed = true;
-    changedMs = now;
-  } else if (now - changedMs >= kSaveAfterMs) {
-    changed = false;
-    save();
-  }
+  if (pet.satiety() != saved.satiety || pet.affection() != saved.affection) autosave.changed(now);
+  if (autosave.due(millis())) save();
 
   if (screenOk && (!lit || now - drawnMs >= kFrameMs)) {
     drawnMs = now;
