@@ -97,7 +97,7 @@ bool drawHome(Canvas& c, const Pet& pet, const Scene& scene, uint32_t nowMs) {
   if (pet.action() == Action::Petting) {  // 愛心從頭的兩側往上飄
     for (uint32_t i = 0; i < 3; i++) {
       const int rise = static_cast<int>((t / 40 + i * 14) % 42);
-      constexpr int kX[3] = {40, 188, 50};
+      constexpr int kX[3] = {32, 190, 44};
       c.sprite(kHeartIcon, 0, kX[i], 122 - rise, 1);
     }
   }
