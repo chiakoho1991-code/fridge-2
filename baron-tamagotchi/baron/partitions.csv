@@ -1,0 +1,6 @@
+# 沿用原作 CatWalk on-its-own 的分割表，讓兩個版本可以只換韌體、不動其他區域。
+# Name,   Type, SubType,  Offset,   Size, Flags
+nvs,      data, nvs,      0x9000,   0x5000,
+factory,  app,  factory,  0x10000,  0xA00000,
+ffat,     data, fat,      0xA10000, 0x5E0000,
+coredump, data, coredump, 0xFF0000, 0x10000,
