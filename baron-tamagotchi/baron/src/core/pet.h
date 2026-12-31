@@ -18,7 +18,8 @@ class Pet {
   static constexpr int kHungryAt = 30;                  // 飽足度到這裡以下就喊餓
   static constexpr int kCookie = 20;                    // 一片餅乾
   static constexpr uint32_t kDecayMs = 10 * 60 * 1000;  // 醒著時每 10 分鐘餓 1 點，全滿約 12 小時後喊餓
-  static constexpr uint32_t kEatMs = 2400;              // 吃的動畫播 3 遍
+  static constexpr uint32_t kDropMs = 500;              // 餅乾從上面掉下來
+  static constexpr uint32_t kEatMs = kDropMs + 2400;    // 接著吃的動畫播 3 遍
   static constexpr uint32_t kHappyMs = 1800;
   static constexpr uint32_t kFullMs = 1500;
   static constexpr uint32_t kPetHoldMs = 700;           // 手指離開後，再享受一下

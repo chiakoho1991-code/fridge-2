@@ -1,4 +1,5 @@
 // 男爵核心邏輯的測試。
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -9,6 +10,7 @@
 #include "../baron/src/core/canvas.h"
 #include "../baron/src/core/clock.h"
 #include "../baron/src/core/gesture.h"
+#include "../baron/src/core/knock.h"
 #include "../baron/src/core/pet.h"
 #include "../baron/src/core/power_key.h"
 #include "../baron/src/core/save.h"
@@ -108,26 +110,87 @@ static void strokingRaisesAffection() {
 
 static Gesture release(GestureReader& g, uint32_t t) { return g.update({}, t + Finger::kReleaseMs); }
 
-static void tapFeeds() {
-  GestureReader g;
-  const Touch button{true, 120, 245};
-  CHECK(!g.update(button, 0).feed);
-  CHECK(g.feedPressed());
-  CHECK(!g.update({}, 10).feed);  // 漏讀一次不算放開
-  CHECK(g.feedPressed());
-  g.update(button, 20);
-  CHECK(release(g, 20).feed);
-  CHECK(!g.feedPressed());
-  CHECK(!g.update({}, 500).feed);  // 只算一次
+// 模擬加速度計：up 是朝上的方向，敲擊是會很快衰減的震動。
+struct Shaker {
+  KnockDetector k;
+  float up[3];
+  int feeds = 0;
+  uint32_t seed = 1;
 
-  g.update(button, 1000);  // 滑出按鈕就取消
-  g.update({true, 120, 100}, 1010);
-  CHECK(!g.feedPressed());
-  CHECK(!release(g, 1010).feed);
+  void add(float x, float y, float z) {
+    auto noise = [this] {
+      seed = seed * 1664525u + 1013904223u;
+      return static_cast<float>(seed >> 16) / 65535 * 30 - 15;
+    };
+    feeds += k.add(up[0] * 1000 + x + noise(), up[1] * 1000 + y + noise(), up[2] * 1000 + z + noise());
+  }
+  void rest(int ms) {
+    for (int i = 0; i < ms / 2; i++) add(0, 0, 0);
+  }
+  // 往 (x, y, z) 方向敲，最強 mg，然後靜止到 ms。
+  void knock(float x, float y, float z, float mg, int ms) {
+    for (int i = 0; i < ms / 2; i++) {
+      const float v = mg * expf(-i / 5.0f) * cosf(i * 1.5f);
+      add(x * v, y * v, z * v);
+    }
+  }
+  // 沿 (x, y, z) 來回晃。
+  void sway(float x, float y, float z, float mg, float hz, int ms) {
+    for (int i = 0; i < ms / 2; i++) {
+      const float v = mg * sinf(i * 2 * 3.14159f * hz / KnockDetector::kHz);
+      add(x * v, y * v, z * v);
+    }
+  }
+};
 
-  g.update({true, 120, 100}, 2000);  // 從男爵身上滑到按鈕也不算
-  g.update(button, 2010);
-  CHECK(!release(g, 2010).feed);
+static void knockingOnTop() {
+  const float ups[][3] = {{0, 1, 0}, {0, -1, 0}, {1, 0, 0}, {0, 0, 1}, {0.6f, 0.8f, 0}};
+  for (const auto& u : ups) {
+    Shaker s{{}, {u[0], u[1], u[2]}};
+    auto top = [&](float mg, int ms) { s.knock(-u[0], -u[1], -u[2], mg, ms); };
+    s.rest(1000);
+    CHECK(s.feeds == 0);
+    for (float mg : {500.0f, 1500.0f, 6000.0f}) {
+      s.feeds = 0;
+      top(mg, 250);
+      CHECK(s.feeds == 0);  // 只敲一下
+      top(mg, 250);
+      CHECK(s.feeds == 1);
+      top(mg, 1500);
+      CHECK(s.feeds == 1);  // 多敲一下不會多餵
+    }
+    s.feeds = 0;
+    top(1500, 1000);  // 隔太久
+    top(1500, 1000);
+    CHECK(s.feeds == 0);
+    top(1500, 100);  // 中間碰了螢幕
+    s.k.ignore();
+    top(1500, 1000);
+    CHECK(s.feeds == 0);
+    for (int i = 0; i < 2; i++) s.knock(u[2] ? 1 : -u[1], u[0], 0, 1500, 250);  // 敲側面
+    s.rest(1000);
+    CHECK(s.feeds == 0);
+  }
+}
+
+static void movingIsNotKnocking() {
+  Shaker s{{}, {0, 1, 0}};
+  s.rest(1000);
+  s.sway(0, 1, 0, 400, 2, 5000);  // 走路
+  s.rest(1000);
+  s.sway(1, 0.3f, 0, 1800, 5, 3000);  // 搖晃
+  s.rest(1000);
+  s.sway(0.5f, 1, 0, 300, 1, 1500);  // 拿起來再放到桌上
+  s.knock(0, 1, 0, 2000, 1000);
+  CHECK(s.feeds == 0);
+
+  s.up[1] = 0;  // 換個姿勢，等一下就能再敲
+  s.up[2] = 1;
+  s.rest(3000);
+  CHECK(s.feeds == 0);
+  s.knock(0, 0, -1, 1500, 250);
+  s.knock(0, 0, -1, 1500, 250);
+  CHECK(s.feeds == 1);
 }
 
 static void slidingStrokes() {
@@ -137,7 +200,7 @@ static void slidingStrokes() {
   CHECK(g.update({true, 110, 120}, 20).strokePx == 30);
   CHECK(g.update({true, 110, 160}, 30).strokePx == 40);
   CHECK(g.update({true, 5, 160}, 40).strokePx == 0);  // 滑出範圍
-  CHECK(!release(g, 40).feed);
+  release(g, 40);
 
   g.update({true, 10, 20}, 1000);  // 從外面開始不算
   CHECK(g.update({true, 120, 120}, 1010).strokePx == 0);
@@ -160,7 +223,6 @@ static void everyWordHasGlyphs() {
   Canvas c(px.data());
   for (Action a : {Action::Idle, Action::Hungry, Action::Sleeping, Action::Eating, Action::Petting, Action::Happy, Action::Full})
     CHECK(c.text(message(a), 0, 0, 1, 1));
-  CHECK(c.text("餵餅乾", 0, 0, 1, 1));
   CHECK(!c.text("龘", 0, 0, 1, 1));
   CHECK(!c.text("\xE7\x94", 0, 0, 1, 1));  // 截斷的 UTF-8 不會讀過頭
   CHECK(Canvas::textWidth("男爵", 2) == 48);
@@ -168,6 +230,9 @@ static void everyWordHasGlyphs() {
   Pet p;
   p.begin({}, 0, false, 0);
   for (int m : {-1, 0, 83, 1439}) CHECK(drawHome(c, p, {false, m, false}, 0));
+  p.begin({}, 90000, false, 0);
+  CHECK(p.action() == Action::Hungry);
+  CHECK(drawHome(c, p, {false, 0, true}, 0));
   for (int m : {0, 754, 1439}) CHECK(drawTimeSetter(c, TimeSetter(m)));
 }
 
@@ -178,7 +243,6 @@ static void artIsSound() {
   }
   for (const Sprite* s : {&kBgDay, &kBgNight, &kBgClock}) CHECK(s->w * kScale == kScreenW && s->h * kScale == kScreenH);
   auto fits = [](const Sprite& s, const Rect& r) { return s.frames == 2 && s.w * kScale == r.w && s.h * kScale == r.h; };
-  CHECK(fits(kButton, kFeedButton));
   CHECK(fits(kPlus, kHourUp) && fits(kPlus, kMinuteUp));
   CHECK(fits(kMinus, kHourDown) && fits(kMinus, kMinuteDown));
   CHECK(fits(kSmall, kCancel) && fits(kSmall, kDone));
@@ -344,7 +408,7 @@ static void settingTheTime() {
   GestureReader g;
   g.update(middle(kClockTouch), 0);
   const Gesture end = g.update({}, Finger::kReleaseMs);
-  CHECK(end.clock && !end.feed);
+  CHECK(end.clock);
 }
 
 static void savePpm(const char* name, const std::vector<uint16_t>& px) {
@@ -370,18 +434,19 @@ static void screens() {
   };
   Pet p;
   p.begin({}, 0, false, 0);
-  home("1_idle", p, {false, 9 * 60 + 5, false}, 0);
+  home("1_idle", p, {false, 9 * 60 + 5, true}, 0);
   p.stroke(300, 0);
-  home("2_petting", p, {false, 545, false}, 300);
+  home("2_petting", p, {false, 545, true}, 300);
   p.update(false, Pet::kPetHoldMs);
   p.feed(5000);
-  home("3_eating", p, {false, 545, true}, 5200);
+  home("3_drop", p, {false, 545, true}, 5380);
+  home("3_eating", p, {false, 545, true}, 5000 + Pet::kDropMs + 200);
   p.begin({}, 0, true, 0);
-  home("4_sleeping", p, {true, 22 * 60 + 40, false}, 0);
+  home("4_sleeping", p, {true, 22 * 60 + 40, true}, 0);
   p.begin({}, 90000, false, 0);
-  home("5_hungry", p, {false, 545, false}, 150);
+  home("5_hungry", p, {false, 545, true}, 150);
   p.begin({}, 0, false, 0);
-  home("6_noclock", p, {}, 0);
+  home("6_noclock", p, {false, -1, false}, 0);
   CHECK(drawTimeSetter(c, TimeSetter(21 * 60 + 5)));
   savePpm("7_setter", px);
 }
@@ -392,7 +457,8 @@ int main() {
   getsHungry();
   clockWraps();
   strokingRaisesAffection();
-  tapFeeds();
+  knockingOnTop();
+  movingIsNotKnocking();
   slidingStrokes();
   powerKeyNeedsFreshHold();
   everyWordHasGlyphs();

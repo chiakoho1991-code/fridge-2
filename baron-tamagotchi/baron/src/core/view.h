@@ -12,7 +12,7 @@ namespace baron {
 struct Scene {
   bool night = false;
   int minuteOfDay = -1;  // -1：時鐘還沒設定
-  bool feedPressed = false;
+  bool knockOk = true;   // 感測得到敲擊
 };
 
 // 目前狀態顯示的字；待機和睡覺時後面還會加上時間。

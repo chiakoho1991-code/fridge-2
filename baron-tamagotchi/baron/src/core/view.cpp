@@ -72,9 +72,17 @@ bool drawHome(Canvas& c, const Pet& pet, const Scene& scene, uint32_t nowMs) {
   c.sprite(kPlate, 0, kPlateBox.x, kPlateBox.y, kScale);
   bool ok = centered(c, line, kScreenW / 2, 44, kScale, kInk);
 
-  const Sprite& s = clip(pet.action());
-  const uint32_t t = nowMs - pet.actionSinceMs();
+  uint32_t t = nowMs - pet.actionSinceMs();
+  const bool dropping = pet.action() == Action::Eating && t < Pet::kDropMs;
+  const Sprite& s = dropping ? kIdle : clip(pet.action());
+  if (pet.action() == Action::Eating && !dropping) t -= Pet::kDropMs;
   c.sprite(s, static_cast<int>(t / s.frameMs % s.frames), kCatX, kCatY, kScale);
+
+  if (dropping) {  // 越掉越快
+    const int half = kCookieIcon.w * kScale / 2;
+    const int fall = static_cast<int>((kMouthY + half) * t * t / (Pet::kDropMs * Pet::kDropMs));
+    c.sprite(kCookieIcon, 0, kMouthX - half, fall - 2 * half, kScale);
+  }
 
   if (pet.action() == Action::Petting) {  // 愛心從頭的兩側往上飄
     for (uint32_t i = 0; i < 3; i++) {
@@ -84,8 +92,11 @@ bool drawHome(Canvas& c, const Pet& pet, const Scene& scene, uint32_t nowMs) {
     }
   }
 
-  const int push = button(c, kButton, kFeedButton, scene.feedPressed);
-  ok &= centered(c, "餵餅乾", 134, 236 + push, kScale, kWhite);
+  const char* hint = !scene.knockOk ? "感測器沒反應" : pet.action() == Action::Hungry ? "敲兩下餵餅乾" : nullptr;
+  if (hint) {
+    c.sprite(kPlate, 0, kHintBox.x, kHintBox.y, kScale);
+    ok &= centered(c, hint, kScreenW / 2, kHintBox.y + 4, kScale, kInk);
+  }
   return ok;
 }
 

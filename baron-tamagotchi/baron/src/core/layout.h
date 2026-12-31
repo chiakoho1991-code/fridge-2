@@ -13,10 +13,10 @@ struct Rect {
 constexpr int kScale = 2;                       // 所有的圖和字都放大兩倍
 constexpr int kCatX = 48, kCatY = 74;           // 72×72 的圖
 constexpr Rect kCatArea{36, 70, 168, 146};      // 可以摸的範圍
-constexpr Rect kFeedButton{44, 228, 152, 42};   // 畫出來的按鈕
-constexpr Rect kFeedTouch{28, 220, 184, 60};    // 按得到的範圍，比按鈕大一圈
+constexpr int kMouthX = 114, kMouthY = 156;     // 餅乾掉到這裡（餅乾的中心）
 
 constexpr Rect kPlateBox{32, 40, 176, 34};
+constexpr Rect kHintBox{32, 230, 176, 34};      // 下方的提示
 constexpr Rect kClockTouch{32, 36, 176, 34};    // 名字和時間那一行，點了可以設定時間
 
 // 設定時間的畫面

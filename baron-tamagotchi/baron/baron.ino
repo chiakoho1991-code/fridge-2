@@ -1,4 +1,4 @@
-// 男爵電子雞：待機、餵餅乾、摸摸、晚上睡覺、存檔。
+// 男爵電子雞：待機、敲兩下餵餅乾、摸摸、晚上睡覺、存檔。
 // 硬體：Waveshare ESP32-S3-Touch-LCD-1.69 V2.1。編譯與燒錄方式見 ../README.md。
 //
 // 編譯時略過 Arduino 的自動函式原型（ctags），所以函式都要先定義再使用。
@@ -9,21 +9,25 @@
 #include "src/core/canvas.h"
 #include "src/core/clock.h"
 #include "src/core/gesture.h"
+#include "src/core/knock.h"
 #include "src/core/pet.h"
 #include "src/core/power_key.h"
 #include "src/core/time_setter.h"
 #include "src/core/view.h"
 #include "src/hw/board.h"
 #include "src/hw/display.h"
+#include "src/hw/motion.h"
 #include "src/hw/rtc_clock.h"
 #include "src/hw/storage.h"
 #include "src/hw/touch_panel.h"
 
 static constexpr uint32_t kFrameMs = 33;
 static constexpr uint32_t kStatusMs = 10000;
+static constexpr uint32_t kTouchQuietMs = 300;  // 碰過螢幕後這麼久，才開始聽敲擊
 
 static baron::Pet pet;
 static baron::GestureReader gestures;
+static baron::KnockDetector knocks;
 static baron::PowerKey powerKey;
 static baron::TimeSetter setter;
 static bool setting = false;  // 正在設定時間
@@ -49,11 +53,6 @@ static void openSetter() {
   setting = true;
 }
 
-static bool answers(uint8_t address) {
-  Wire.beginTransmission(address);
-  return Wire.endTransmission() == 0;
-}
-
 static void printStatus() {
   char time[16] = "未設定";
   if (rtc_clock::valid()) {
@@ -62,7 +61,7 @@ static void printStatus() {
   }
   Serial.printf("[男爵 %s] %s 飽足 %d 好感 %d 電池 %d mV | 螢幕 %s 觸控 %s 六軸 %s 時鐘 %s 存檔 %s\n", BARON_VERSION, time,
                 pet.satiety(), pet.affection(), board::batteryMv(), screenOk ? "正常" : "失敗", touchOk ? "正常" : "沒找到",
-                answers(0x6B) || answers(0x6A) ? "正常" : "沒找到", clockOk ? "正常" : "沒找到",
+                motion::ok() ? "正常" : "沒反應", clockOk ? "正常" : "沒找到",
                 storageOk ? "正常" : "失敗");
 }
 
@@ -79,6 +78,7 @@ void setup() {
   clockOk = rtc_clock::begin(Wire);
   touchOk = touch_panel::begin(Wire);
   Wire.setClock(400000);
+  motion::begin(Wire);
 
   storageOk = storage::begin();
   const bool loaded = storage::load(saved);
@@ -93,7 +93,7 @@ void setup() {
 }
 
 void loop() {
-  static uint32_t drawnMs = 0, statusMs = 0;
+  static uint32_t drawnMs = 0, statusMs = 0, touchedMs = 0, pulses = 0;
   static bool lit = false, wasDown = false;
   const uint32_t now = millis();
 
@@ -109,6 +109,16 @@ void loop() {
   if (touch.down && !wasDown) Serial.printf("觸控 x=%d y=%d\n", touch.x, touch.y);
   wasDown = touch.down;
 
+  // 碰螢幕、按 PWR 和設定時間時也會震動，都不算敲。
+  if (touch.down || setting || board::pwrDown()) touchedMs = now;
+  if (now - touchedMs < kTouchQuietMs) knocks.ignore();
+  if (motion::update(knocks, now) && now - touchedMs >= kTouchQuietMs) pet.feed(now);
+  if (knocks.pulses() != pulses) {
+    pulses = knocks.pulses();
+    const auto& p = knocks.last();
+    Serial.printf("震動 %.0f mg，上下 %.0f%%，%d ms%s\n", p.peakMg, p.vertical * 100, p.lengthMs, p.knock ? "，敲一下" : "");
+  }
+
   if (setting) {
     const auto result = setter.update(touch, now);
     if (result != baron::TimeSetter::Result::None) setting = false;
@@ -118,7 +128,6 @@ void loop() {
     }
   } else {
     const baron::Gesture g = gestures.update(touch, now);
-    if (g.feed) pet.feed(now);
     if (g.strokePx) pet.stroke(g.strokePx, now);
     if (g.clock) openSetter();
   }
@@ -133,7 +142,7 @@ void loop() {
       baron::drawTimeSetter(canvas, setter);
     } else {
       const int minute = rtc_clock::valid() ? baron::minuteOfDay(rtc_clock::now()) : -1;
-      baron::drawHome(canvas, pet, {night(), minute, gestures.feedPressed()}, now);
+      baron::drawHome(canvas, pet, {night(), minute, motion::ok()}, now);
     }
     display::push();
     if (!lit) board::backlight(true);  // 第一張畫面送完才開燈，不會閃雜訊

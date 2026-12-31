@@ -1,4 +1,4 @@
-// gesture.h：把觸控取樣變成手指的按下與放開，再變成「餵餅乾」「摸了幾個像素」「點了時間」。
+// gesture.h：把觸控取樣變成手指的按下與放開，再變成「摸了幾個像素」「點了時間」。
 #pragma once
 
 #include <stdint.h>
@@ -31,7 +31,6 @@ class Finger {
 };
 
 struct Gesture {
-  bool feed = false;   // 在按鈕上按下並放開
   bool clock = false;  // 在時間上按下並放開
   int strokePx = 0;    // 這次取樣在男爵身上滑了多遠
 };
@@ -41,7 +40,6 @@ class GestureReader {
   static constexpr int kStrokeStartPx = 12;  // 手指至少移動這麼遠才算摸，避免點一下也算
 
   Gesture update(const Touch& t, uint32_t nowMs);
-  bool feedPressed() const;  // 按鈕要畫成按下的樣子
 
  private:
   Finger finger_;

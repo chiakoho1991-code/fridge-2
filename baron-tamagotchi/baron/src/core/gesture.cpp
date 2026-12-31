@@ -27,15 +27,10 @@ static int distance(int x0, int y0, int x1, int y1) {
 
 static bool within(const Finger& f, const Rect& r) { return r.has(f.startX(), f.startY()) && r.has(f.x(), f.y()); }
 
-bool GestureReader::feedPressed() const { return finger_.down() && within(finger_, kFeedTouch); }
-
 Gesture GestureReader::update(const Touch& t, uint32_t nowMs) {
   Gesture g;
   finger_.update(t, nowMs);
-  if (finger_.released()) {
-    g.feed = within(finger_, kFeedTouch);
-    g.clock = within(finger_, kClockTouch);
-  }
+  g.clock = finger_.released() && within(finger_, kClockTouch);
   if (!finger_.down()) return g;
 
   const int x = finger_.x(), y = finger_.y();

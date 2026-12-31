@@ -14,9 +14,9 @@ struct Sprite {
   const uint8_t* pixels;    // 每像素一個色號，影格依序排列
 };
 
-extern const Sprite kIdle, kEat, kPet, kHappy, kHungry, kSleep, kHeartIcon;
+extern const Sprite kIdle, kEat, kPet, kHappy, kHungry, kSleep, kCookieIcon, kHeartIcon;
 extern const Sprite kBgDay, kBgNight, kBgClock, kMeterFood, kMeterLove, kPlate;
-extern const Sprite kButton, kPlus, kMinus, kSmall;  // 兩格：一般、按下
+extern const Sprite kPlus, kMinus, kSmall;  // 兩格：一般、按下
 
 constexpr int kGlyphSize = 12;
 struct Glyph {
