@@ -3,8 +3,8 @@
 橘白貓「男爵」的電子雞韌體，給 Waveshare **ESP32-S3-Touch-LCD-1.69（Touch 版 V2.1）**。
 個人自用，改自 bryan.thebuilder 的 [CatWalk](https://github.com/bryanlin850/tamagotchi-step-counter) 單機版的硬體設定。
 
-> 目前是 0.2.1。已在電腦上編譯並通過測試，**還沒在實體板子上確認**。
-> 男爵的圖由 Codex 依照片繪製。
+> 目前是 0.2.2。已在電腦上編譯並通過測試，**還沒在實體板子上確認**。
+> 男爵和介面的圖由 Codex 繪製。
 
 ## 功能
 
@@ -53,7 +53,7 @@ tools/build.sh
 ## 結構
 
 ```
-art/        像素圖規格（CODEX_BRIEF.md）、檢查程式、暫代圖
+art/        男爵的圖（CODEX_BRIEF.md）和 ui/ 介面圖（UI_BRIEF.md）、檢查程式
 baron/      Arduino 專案
   config.h    腳位
   src/core/   狀態、手勢、時間、存檔格式、畫面（純 C++，可在電腦上測試）
@@ -63,7 +63,7 @@ test/       make -C test
 tools/      編譯、轉圖、轉字型
 ```
 
-換圖：更新 `art/` 裡的 8 張 PNG，執行 `python tools/make_art.py`，再編譯。
+換圖：更新 `art/` 或 `art/ui/` 裡的 PNG，執行 `python tools/make_art.py`，再編譯。
 `view.cpp` 裡的中文有增減時，要重跑 `tools/make_font.py`。
 
 ## 接下來

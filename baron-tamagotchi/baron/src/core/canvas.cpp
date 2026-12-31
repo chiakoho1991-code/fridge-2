@@ -1,7 +1,5 @@
 #include "canvas.h"
 
-#include <math.h>
-
 #include <algorithm>
 
 namespace baron {
@@ -35,18 +33,6 @@ void Canvas::rect(int x, int y, int w, int h, uint16_t c) {
   const int y0 = std::max(0, y), y1 = std::min(kScreenH, y + h);
   if (x0 >= x1) return;
   for (int yy = y0; yy < y1; yy++) std::fill(px_ + yy * kScreenW + x0, px_ + yy * kScreenW + x1, c);
-}
-
-void Canvas::roundRect(const Rect& r, int radius, uint16_t c) {
-  for (int i = 0; i < r.h; i++) {
-    const int fromEdge = std::min(i, r.h - 1 - i);
-    int inset = 0;
-    if (fromEdge < radius) {
-      const float d = radius - fromEdge - 0.5f;
-      inset = static_cast<int>(lroundf(radius - sqrtf(radius * radius - d * d)));
-    }
-    rect(r.x + inset, r.y + i, r.w - 2 * inset, 1, c);
-  }
 }
 
 void Canvas::sprite(const Sprite& s, int frame, int x, int y, int scale) {

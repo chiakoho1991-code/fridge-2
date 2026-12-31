@@ -173,9 +173,15 @@ static void everyWordHasGlyphs() {
 
 static void artIsSound() {
   for (const Sprite* s : {&kIdle, &kEat, &kPet, &kHappy, &kHungry, &kSleep}) {
-    CHECK(s->w * kCatScale == 144 && s->h * kCatScale == 144);
+    CHECK(s->w * kScale == 144 && s->h * kScale == 144);
     CHECK(s->frames > 1 && s->frameMs > 0);
   }
+  for (const Sprite* s : {&kBgDay, &kBgNight, &kBgClock}) CHECK(s->w * kScale == kScreenW && s->h * kScale == kScreenH);
+  auto fits = [](const Sprite& s, const Rect& r) { return s.frames == 2 && s.w * kScale == r.w && s.h * kScale == r.h; };
+  CHECK(fits(kButton, kFeedButton));
+  CHECK(fits(kPlus, kHourUp) && fits(kPlus, kMinuteUp));
+  CHECK(fits(kMinus, kHourDown) && fits(kMinus, kMinuteDown));
+  CHECK(fits(kSmall, kCancel) && fits(kSmall, kDone));
 }
 
 static void drawingStaysInside() {  // 四個角落外都放圖，由 sanitizer 抓越界
